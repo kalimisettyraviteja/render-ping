@@ -29,8 +29,8 @@ interface ServiceCard extends ServiceItem {
 })
 export class Home implements OnInit, OnDestroy {
   private pingService = inject(PingService);
-  private autoTriggerSub?: Subscription;
   private countdownSub?: Subscription;
+  private autoTriggerSub?: Subscription;
 
   readonly PASSKEY = 'ravi@123';
   readonly AUTO_INTERVAL_SECONDS = 600;
@@ -40,7 +40,7 @@ export class Home implements OnInit, OnDestroy {
   passkeyError = '';
 
   autoTriggerEnabled = false;
-  nextRunInSeconds = 600;
+  nextRunInSeconds = this.AUTO_INTERVAL_SECONDS;
 
   cards: ServiceCard[] = [];
 
@@ -62,10 +62,6 @@ export class Home implements OnInit, OnDestroy {
     }));
   }
 
-  restoreLoginState(): void {
-    this.isLoggedIn = localStorage.getItem('render_ping_logged_in') === 'true';
-  }
-
   login(): void {
     if (this.passkeyInput.trim() === this.PASSKEY) {
       this.isLoggedIn = true;
@@ -82,24 +78,110 @@ export class Home implements OnInit, OnDestroy {
     this.isLoggedIn = false;
     this.passkeyInput = '';
     this.passkeyError = '';
+    this.cards = this.cards.map(card => ({
+      ...card,
+      logs: [],
+      loading: false,
+      lastCalledAt: null,
+      totalCalls: 0,
+      successCount: 0,
+      failureCount: 0
+    }));
     localStorage.removeItem('render_ping_logged_in');
+    localStorage.removeItem('render_ping_logs');
+  }
+
+  restoreLoginState(): void {
+    this.isLoggedIn = localStorage.getItem('render_ping_logged_in') === 'true';
+  }
+
+  restoreLogs(): void {
+    const raw = localStorage.getItem('render_ping_logs');
+    if (!raw) return;
+
+    try {
+      const parsed = JSON.parse(raw);
+
+      this.cards = this.cards.map(card => {
+        const matched = parsed.find((item: any) => item.key === card.key);
+        if (!matched) return card;
+
+        return {
+          ...card,
+          logs: matched.logs || [],
+          lastCalledAt: matched.lastCalledAt || null,
+          totalCalls: matched.totalCalls || 0,
+          successCount: matched.successCount || 0,
+          failureCount: matched.failureCount || 0
+        };
+      });
+    } catch {
+      localStorage.removeItem('render_ping_logs');
+    }
+  }
+
+  persistLogs(): void {
+    const data = this.cards.map(card => ({
+      key: card.key,
+      logs: card.logs,
+      lastCalledAt: card.lastCalledAt,
+      totalCalls: card.totalCalls,
+      successCount: card.successCount,
+      failureCount: card.failureCount
+    }));
+
+    localStorage.setItem('render_ping_logs', JSON.stringify(data));
   }
 
   runAllNow(): void {
-    this.updateAllCardsLoading(true);
+    this.cards = this.cards.map(card => ({
+      ...card,
+      loading: true
+    }));
 
     this.pingService.pingAll().subscribe(results => {
       results.forEach(result => this.applyPingResult(result));
       this.persistLogs();
+
+      if (this.autoTriggerEnabled) {
+        this.nextRunInSeconds = this.AUTO_INTERVAL_SECONDS;
+      }
     });
   }
 
   runSingleNow(card: ServiceCard): void {
-    this.setCardLoading(card.key, true);
+    this.cards = this.cards.map(item =>
+      item.key === card.key ? { ...item, loading: true } : item
+    );
 
     this.pingService.pingOne(card).subscribe(result => {
       this.applyPingResult(result);
       this.persistLogs();
+    });
+  }
+
+  applyPingResult(result: PingResult): void {
+    this.cards = this.cards.map(card => {
+      if (card.key !== result.serviceKey) {
+        return card;
+      }
+
+      const newLog: LogEntry = {
+        id: `${Date.now()}-${Math.random()}`,
+        calledAt: result.calledAt,
+        success: result.success,
+        message: result.message
+      };
+
+      return {
+        ...card,
+        loading: false,
+        lastCalledAt: result.calledAt,
+        totalCalls: card.totalCalls + 1,
+        successCount: result.success ? card.successCount + 1 : card.successCount,
+        failureCount: result.success ? card.failureCount : card.failureCount + 1,
+        logs: [newLog, ...card.logs].slice(0, 100)
+      };
     });
   }
 
@@ -109,8 +191,8 @@ export class Home implements OnInit, OnDestroy {
     this.autoTriggerEnabled = true;
     this.nextRunInSeconds = this.AUTO_INTERVAL_SECONDS;
 
-    this.autoTriggerSub?.unsubscribe();
     this.countdownSub?.unsubscribe();
+    this.autoTriggerSub?.unsubscribe();
 
     this.countdownSub = interval(1000).subscribe(() => {
       if (!this.autoTriggerEnabled) return;
@@ -128,86 +210,8 @@ export class Home implements OnInit, OnDestroy {
 
   stopAutoTrigger(): void {
     this.autoTriggerEnabled = false;
-    this.autoTriggerSub?.unsubscribe();
     this.countdownSub?.unsubscribe();
-  }
-
-  applyPingResult(result: PingResult): void {
-    this.cards = this.cards.map(card => {
-      if (card.key !== result.serviceKey) {
-        return card;
-      }
-
-      const newLog: LogEntry = {
-        id: `${Date.now()}-${Math.random()}`,
-        calledAt: result.calledAt,
-        success: result.success,
-        message: result.message
-      };
-
-      const updatedLogs = [newLog, ...card.logs].slice(0, 100);
-
-      return {
-        ...card,
-        loading: false,
-        lastCalledAt: result.calledAt,
-        totalCalls: card.totalCalls + 1,
-        successCount: result.success ? card.successCount + 1 : card.successCount,
-        failureCount: !result.success ? card.failureCount + 1 : card.failureCount,
-        logs: updatedLogs
-      };
-    });
-  }
-
-  updateAllCardsLoading(loading: boolean): void {
-    this.cards = this.cards.map(card => ({
-      ...card,
-      loading
-    }));
-  }
-
-  setCardLoading(cardKey: string, loading: boolean): void {
-    this.cards = this.cards.map(card =>
-      card.key === cardKey ? { ...card, loading } : card
-    );
-  }
-
-  persistLogs(): void {
-    const data = this.cards.map(card => ({
-      key: card.key,
-      logs: card.logs,
-      lastCalledAt: card.lastCalledAt,
-      totalCalls: card.totalCalls,
-      successCount: card.successCount,
-      failureCount: card.failureCount
-    }));
-
-    localStorage.setItem('render_ping_logs', JSON.stringify(data));
-  }
-
-  restoreLogs(): void {
-    const raw = localStorage.getItem('render_ping_logs');
-    if (!raw) return;
-
-    try {
-      const parsed = JSON.parse(raw);
-
-      this.cards = this.cards.map(card => {
-        const saved = parsed.find((item: any) => item.key === card.key);
-        if (!saved) return card;
-
-        return {
-          ...card,
-          logs: saved.logs || [],
-          lastCalledAt: saved.lastCalledAt || null,
-          totalCalls: saved.totalCalls || 0,
-          successCount: saved.successCount || 0,
-          failureCount: saved.failureCount || 0
-        };
-      });
-    } catch {
-      localStorage.removeItem('render_ping_logs');
-    }
+    this.autoTriggerSub?.unsubscribe();
   }
 
   clearLogs(): void {
@@ -224,13 +228,13 @@ export class Home implements OnInit, OnDestroy {
   }
 
   formatCountdown(totalSeconds: number): string {
-    const mins = Math.floor(totalSeconds / 60);
-    const secs = totalSeconds % 60;
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
   }
 
   ngOnDestroy(): void {
-    this.autoTriggerSub?.unsubscribe();
     this.countdownSub?.unsubscribe();
+    this.autoTriggerSub?.unsubscribe();
   }
 }
