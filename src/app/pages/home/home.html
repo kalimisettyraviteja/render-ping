@@ -1,0 +1,118 @@
+<div class="auth-backdrop" *ngIf="!isLoggedIn">
+  <div class="auth-card">
+    <div class="auth-badge">Protected Setup</div>
+    <h1>Render Service Control</h1>
+    <p>Enter the passkey to access the dashboard.</p>
+
+    <input
+      type="password"
+      [(ngModel)]="passkeyInput"
+      placeholder="Enter passkey"
+      (keyup.enter)="login()"
+    />
+
+    <button class="btn btn-primary full-width" (click)="login()">Unlock</button>
+
+    <div class="auth-error" *ngIf="passkeyError">{{ passkeyError }}</div>
+  </div>
+</div>
+
+<div class="dashboard" *ngIf="isLoggedIn">
+  <header class="hero">
+    <div>
+      <div class="hero-tag">Service Monitor</div>
+      <h1>Backend Trigger Dashboard</h1>
+      <p>Run all services, auto trigger every 10 minutes, track logs, and manually trigger any single service.</p>
+    </div>
+
+    <div class="hero-actions">
+      <button class="btn btn-primary" (click)="runAllNow()">Run All</button>
+
+      <button class="btn btn-success" *ngIf="!autoTriggerEnabled" (click)="startAutoTrigger()">
+        Start Auto Trigger
+      </button>
+
+      <button class="btn btn-danger" *ngIf="autoTriggerEnabled" (click)="stopAutoTrigger()">
+        Stop Auto Trigger
+      </button>
+
+      <button class="btn btn-muted" (click)="clearLogs()">Clear Logs</button>
+      <button class="btn btn-muted" (click)="logout()">Logout</button>
+    </div>
+  </header>
+
+  <section class="summary-strip">
+    <div class="summary-card">
+      <span class="summary-label">Auto Trigger</span>
+      <strong [class.active]="autoTriggerEnabled" [class.inactive]="!autoTriggerEnabled">
+        {{ autoTriggerEnabled ? 'Running' : 'Stopped' }}
+      </strong>
+    </div>
+
+    <div class="summary-card">
+      <span class="summary-label">Interval</span>
+      <strong>10 mins</strong>
+    </div>
+
+    <div class="summary-card">
+      <span class="summary-label">Next Auto Run</span>
+      <strong>{{ autoTriggerEnabled ? formatCountdown(nextRunInSeconds) : '--:--' }}</strong>
+    </div>
+
+    <div class="summary-card">
+      <span class="summary-label">Services</span>
+      <strong>{{ cards.length }}</strong>
+    </div>
+  </section>
+
+  <section class="services-grid">
+    <article class="service-card" *ngFor="let card of cards">
+      <div class="service-head">
+        <div>
+          <h2>{{ card.name }}</h2>
+          <p>Last called: {{ card.lastCalledAt || 'Not called yet' }}</p>
+        </div>
+
+        <button class="btn btn-primary small-btn" (click)="runSingleNow(card)" [disabled]="card.loading">
+          {{ card.loading ? 'Calling...' : 'Call Now' }}
+        </button>
+      </div>
+
+      <div class="metrics-row">
+        <div class="metric-box">
+          <span>Total</span>
+          <strong>{{ card.totalCalls }}</strong>
+        </div>
+        <div class="metric-box">
+          <span>Success</span>
+          <strong class="ok-text">{{ card.successCount }}</strong>
+        </div>
+        <div class="metric-box">
+          <span>Failed</span>
+          <strong class="fail-text">{{ card.failureCount }}</strong>
+        </div>
+      </div>
+
+      <div class="live-status">
+        <span class="dot" [class.loading-dot]="card.loading"></span>
+        <span>{{ card.loading ? 'Calling endpoint...' : 'Ready' }}</span>
+      </div>
+
+      <div class="logs-panel">
+        <div class="log-card" *ngFor="let log of card.logs">
+          <div class="log-top">
+            <span class="log-date">{{ log.calledAt }}</span>
+            <span class="pill" [class.pill-success]="log.success" [class.pill-fail]="!log.success">
+              {{ log.success ? 'SUCCESS' : 'FAILED' }}
+            </span>
+          </div>
+          <p>{{ log.message }}</p>
+        </div>
+
+        <div class="empty-state" *ngIf="card.logs.length === 0">
+          No logs available for this service.
+        </div>
+      </div>
+    </article>
+  </section>
+</div>
